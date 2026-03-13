@@ -33,8 +33,14 @@ function App() {
     return localStorage.getItem('currentView') || 'dashboard';
   });
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
-    const saved = localStorage.getItem('user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      // Corrupted localStorage value — clear it and start fresh
+      localStorage.removeItem('user');
+      return null;
+    }
   });
 
   // Handle login
@@ -61,18 +67,23 @@ function App() {
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    fetch('http://localhost:5000/api/user/profile')
-      .then(res => {
+    // If we already have a cached profile, use it immediately while fetching fresh data
+    const fetchProfile = async () => {
+      try {
+        const res = await fetch('http://localhost:5000/api/user/profile');
         if (!res.ok) throw new Error('Failed to fetch profile');
-        return res.json();
-      })
-      .then(data => {
+        const data = await res.json();
         if (data && data.name) {
           setUserProfile(data);
           localStorage.setItem('user', JSON.stringify(data));
         }
-      })
-      .catch(err => console.error('Error fetching user profile:', err));
+      } catch (err) {
+        // Server may not be reachable — keep using cached profile from localStorage
+        console.warn('Could not refresh profile from server, using cached data:', err);
+      }
+    };
+
+    fetchProfile();
   }, [isAuthenticated]);
 
   const toggleSidebar = () => {
@@ -113,7 +124,7 @@ function App() {
         />
 
         <main className="flex-1 overflow-auto p-4 md:p-6 lg:p-8">
-          {currentView === 'dashboard' && <Dashboard />}
+          {currentView === 'dashboard' && <Dashboard onNavigate={handleNavigate} />}
           {currentView === 'tasks' && <MyTasks onNavigate={handleNavigate} userProfile={userProfile} />}
           {currentView === 'team' && <Team />}
           {currentView === 'create-task' && <CreateTask />}

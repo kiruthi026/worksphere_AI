@@ -88,6 +88,10 @@ const Task = sequelize.define('Task', {
     createdBy: {
         type: DataTypes.STRING,
         allowNull: true
+    },
+    projectId: {
+        type: DataTypes.INTEGER,
+        allowNull: true
     }
 }, {
     timestamps: true

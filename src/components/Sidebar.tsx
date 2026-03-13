@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     LayoutDashboard,
     CheckSquare,
@@ -7,6 +7,12 @@ import {
     X,
     User
 } from 'lucide-react';
+
+interface Project {
+    id: number;
+    name: string;
+    color: string;
+}
 
 interface SidebarProps {
     isOpen: boolean;
@@ -21,6 +27,24 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, currentView = 'dashboard', onNavigate, userProfile }) => {
+    const [projects, setProjects] = useState<Project[]>([]);
+
+    useEffect(() => {
+        const fetchProjects = async () => {
+            try {
+                const res = await fetch('http://localhost:5000/api/projects');
+                if (res.ok) {
+                    const data = await res.json();
+                    setProjects(data);
+                }
+            } catch (err) {
+                console.error('Failed to fetch projects:', err);
+            }
+        };
+
+        fetchProjects();
+    }, []);
+
     return (
         <div
             className={`
@@ -83,8 +107,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, setIsOpen, currentView = 'das
                     <div className="pt-8 pb-4">
                         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-4 mb-4">Projects</p>
                         <div className="space-y-1">
-                            <ProjectItem color="bg-green-500" label="Mobile App" />
-                            <ProjectItem color="bg-orange-500" label="Marketing Campaign" />
+                            {projects.length > 0 ? (
+                                projects.map(project => (
+                                    <ProjectItem key={project.id} color={project.color} label={project.name} />
+                                ))
+                            ) : (
+                                <p className="text-xs text-slate-600 px-4">No projects yet</p>
+                            )}
                         </div>
                     </div>
                 </nav>

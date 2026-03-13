@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
     Eye,
     RotateCcw,
@@ -19,8 +19,30 @@ import {
     Globe,
     Users,
     Lock,
-    X
+    X,
+    CheckCircle2
 } from 'lucide-react';
+
+interface Subtask {
+    id: string;
+    title: string;
+    dueDate: string;
+    completed: boolean;
+}
+
+interface Attachment {
+    id: string;
+    name: string;
+    size: string;
+    type: string;
+}
+
+interface Comment {
+    id: string;
+    text: string;
+    author: string;
+    timestamp: string;
+}
 
 const CreateTask = () => {
     // Form state
@@ -31,26 +53,18 @@ const CreateTask = () => {
     const [dueDate, setDueDate] = useState('');
     const [assignee, setAssignee] = useState('');
     const [tags, setTags] = useState<string[]>([]);
+    const [tagInput, setTagInput] = useState('');
     const [recurrence, setRecurrence] = useState('None');
     const [reminder, setReminder] = useState('');
 
     // Attachments & Resources state
-    const [attachments, setAttachments] = useState<Array<{
-        id: string;
-        name: string;
-        size: string;
-        type: string;
-    }>>([]);
+    const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [links, setLinks] = useState<string[]>([]);
     const [linkInput, setLinkInput] = useState('');
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     // Collaboration state
-    const [comments, setComments] = useState<Array<{
-        id: string;
-        text: string;
-        author: string;
-        timestamp: string;
-    }>>([]);
+    const [comments, setComments] = useState<Comment[]>([]);
     const [commentInput, setCommentInput] = useState('');
     const [taggedMembers, setTaggedMembers] = useState<string[]>([]);
 
@@ -62,21 +76,100 @@ const CreateTask = () => {
     // UI state
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState('');
+    const [successMessage, setSuccessMessage] = useState('');
+    const [teamMembers, setTeamMembers] = useState<Array<{ id: number, name: string, title: string }>>([]);
 
     // Subtask state management
-    const [subtasks, setSubtasks] = useState<Array<{
-        id: string;
-        title: string;
-        dueDate: string;
-        completed: boolean;
-    }>>([
-        { id: '1', title: 'Research design patterns', dueDate: '', completed: false },
-        { id: '2', title: 'Create wireframes', dueDate: '', completed: false }
-    ]);
+    const [subtasks, setSubtasks] = useState<Subtask[]>([]);
 
-    // Add new subtask
+    // Fetch team members on mount
+    useEffect(() => {
+        const fetchMembers = async () => {
+            try {
+                const response = await fetch('http://localhost:5000/api/users');
+                const data = await response.json();
+                if (response.ok) {
+                    setTeamMembers(data);
+                }
+            } catch (err) {
+                console.error('Error fetching team members:', err);
+            }
+        };
+        fetchMembers();
+    }, []);
+
+    // ── Tag Management ──────────────────────────────────────────
+    const handleTagKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if ((e.key === 'Enter' || e.key === ',') && tagInput.trim()) {
+            e.preventDefault();
+            const newTag = tagInput.trim().replace(/,$/, '');
+            if (newTag && !tags.includes(newTag)) {
+                setTags([...tags, newTag]);
+            }
+            setTagInput('');
+        }
+    };
+
+    const removeTag = (tagToRemove: string) => {
+        setTags(tags.filter(t => t !== tagToRemove));
+    };
+
+    // ── Link Management ─────────────────────────────────────────
+    const addLink = () => {
+        const trimmed = linkInput.trim();
+        if (trimmed && !links.includes(trimmed)) {
+            setLinks([...links, trimmed]);
+            setLinkInput('');
+        }
+    };
+
+    const removeLink = (idx: number) => {
+        setLinks(links.filter((_, i) => i !== idx));
+    };
+
+    // ── Attachment Management ────────────────────────────────────
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        const newAttachments: Attachment[] = files.map(file => ({
+            id: Date.now().toString() + Math.random(),
+            name: file.name,
+            size: (file.size / 1024 / 1024).toFixed(2) + ' MB',
+            type: file.type
+        }));
+        setAttachments(prev => [...prev, ...newAttachments]);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
+    const removeAttachment = (id: string) => {
+        setAttachments(attachments.filter(a => a.id !== id));
+    };
+
+    // ── Comment Management ───────────────────────────────────────
+    const addComment = () => {
+        if (commentInput.trim()) {
+            const newComment: Comment = {
+                id: Date.now().toString(),
+                text: commentInput.trim(),
+                author: 'kiruthika',
+                timestamp: new Date().toLocaleString()
+            };
+            setComments([...comments, newComment]);
+            setCommentInput('');
+        }
+    };
+
+    // ── Tagged Member Management ─────────────────────────────────
+    const toggleTaggedMember = (memberName: string) => {
+        setTaggedMembers(prev =>
+            prev.includes(memberName)
+                ? prev.filter(m => m !== memberName)
+                : [...prev, memberName]
+        );
+    };
+
+    // ── Subtask Management ───────────────────────────────────────
     const addSubtask = () => {
-        const newSubtask = {
+        const newSubtask: Subtask = {
             id: Date.now().toString(),
             title: '',
             dueDate: '',
@@ -85,21 +178,18 @@ const CreateTask = () => {
         setSubtasks([...subtasks, newSubtask]);
     };
 
-    // Delete subtask
     const deleteSubtask = (id: string) => {
         setSubtasks(subtasks.filter(st => st.id !== id));
     };
 
-    // Update subtask
     const updateSubtask = (id: string, field: 'title' | 'dueDate' | 'completed', value: string | boolean) => {
         setSubtasks(subtasks.map(st =>
             st.id === id ? { ...st, [field]: value } : st
         ));
     };
 
-    // Handle form submission
+    // ── Form Submission ──────────────────────────────────────────
     const handleCreateTask = async () => {
-        // Validate required fields
         if (!title.trim()) {
             setError('Task title is required');
             return;
@@ -107,13 +197,12 @@ const CreateTask = () => {
 
         setIsLoading(true);
         setError('');
+        setSuccessMessage('');
 
         try {
             const response = await fetch('http://localhost:5000/api/tasks', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     title,
                     description,
@@ -123,21 +212,25 @@ const CreateTask = () => {
                     assignee,
                     tags,
                     subtasks,
+                    attachments,
+                    links,
+                    comments,
+                    taggedMembers,
                     recurrence,
                     reminder,
                     visibility,
                     autoAssign,
                     notifications,
-                    createdBy: 'kiruthika' // You can get this from user context
+                    createdBy: 'kiruthika'
                 }),
             });
 
             const data = await response.json();
 
             if (response.ok) {
-                alert('Task created successfully!');
-                // Reset form
+                setSuccessMessage('Task created successfully!');
                 handleReset();
+                setTimeout(() => setSuccessMessage(''), 4000);
             } else {
                 setError(data.message || 'Failed to create task');
             }
@@ -149,7 +242,7 @@ const CreateTask = () => {
         }
     };
 
-    // Reset form
+    // ── Form Reset ───────────────────────────────────────────────
     const handleReset = () => {
         setTitle('');
         setDescription('');
@@ -158,15 +251,38 @@ const CreateTask = () => {
         setDueDate('');
         setAssignee('');
         setTags([]);
+        setTagInput('');
         setRecurrence('None');
         setReminder('');
         setVisibility('public');
         setAutoAssign(false);
         setNotifications(true);
         setSubtasks([]);
+        setAttachments([]);
+        setLinks([]);
+        setLinkInput('');
+        setComments([]);
+        setCommentInput('');
+        setTaggedMembers([]);
         setError('');
     };
 
+    // ── Priority / Status badge colours ─────────────────────────
+    const priorityColor = priority === 'High'
+        ? 'bg-red-100 text-red-700'
+        : priority === 'Low'
+            ? 'bg-green-100 text-green-700'
+            : priority === 'Medium'
+                ? 'bg-amber-100 text-amber-700'
+                : 'bg-slate-100 text-slate-500';
+
+    const statusColor = status === 'In Progress'
+        ? 'bg-blue-100 text-blue-700'
+        : status === 'Review'
+            ? 'bg-purple-100 text-purple-700'
+            : status === 'Completed'
+                ? 'bg-green-100 text-green-700'
+                : 'bg-amber-100 text-amber-700';
 
     return (
         <div className="flex flex-col h-full overflow-y-auto bg-gray-50">
@@ -174,13 +290,6 @@ const CreateTask = () => {
             <div className="sticky top-0 z-10 bg-gray-50 pt-1 pb-4 mb-2 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <h1 className="text-2xl font-bold text-slate-900">Create New Task</h1>
                 <div className="flex items-center gap-3">
-                    <button
-                        type="button"
-                        className="flex items-center gap-2 px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-white transition-colors bg-white shadow-sm"
-                    >
-                        <Eye size={18} />
-                        <span>Preview</span>
-                    </button>
                     <button
                         onClick={handleReset}
                         type="button"
@@ -201,6 +310,14 @@ const CreateTask = () => {
                 </div>
             </div>
 
+            {/* Success Message */}
+            {successMessage && (
+                <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-2">
+                    <CheckCircle2 size={18} />
+                    {successMessage}
+                </div>
+            )}
+
             {/* Error Message */}
             {error && (
                 <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
@@ -220,6 +337,7 @@ const CreateTask = () => {
                         </div>
 
                         <div className="space-y-6">
+                            {/* Title */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">
                                     Task Title <span className="text-red-500">*</span>
@@ -233,6 +351,7 @@ const CreateTask = () => {
                                 />
                             </div>
 
+                            {/* Description */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">Description</label>
                                 <div className="border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition-all">
@@ -251,6 +370,7 @@ const CreateTask = () => {
                                 </div>
                             </div>
 
+                            {/* Priority / Status / Due Date */}
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                 <div>
                                     <label className="block text-sm font-semibold text-slate-700 mb-2">
@@ -283,6 +403,7 @@ const CreateTask = () => {
                                             <option value="To Do">To Do</option>
                                             <option value="In Progress">In Progress</option>
                                             <option value="Review">Review</option>
+                                            <option value="Completed">Completed</option>
                                         </select>
                                         <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18} />
                                     </div>
@@ -303,6 +424,7 @@ const CreateTask = () => {
                                 </div>
                             </div>
 
+                            {/* Assignee */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">Assignee</label>
                                 <div className="relative">
@@ -312,32 +434,36 @@ const CreateTask = () => {
                                         className="w-full appearance-none bg-white border border-slate-200 px-4 py-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                     >
                                         <option value="">Select team member</option>
-                                        <option value="Sarah Johnson">Sarah Johnson</option>
-                                        <option value="Michael Chen">Michael Chen</option>
+                                        {teamMembers.map((member) => (
+                                            <option key={member.id} value={member.name}>
+                                                {member.name} - {member.title}
+                                            </option>
+                                        ))}
                                     </select>
                                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18} />
                                 </div>
-                                <p className="text-xs text-blue-500 mt-1.5 flex items-center gap-1">
-                                    <Info size={12} />
-                                    <span>Alex Johnson has the lightest workload this week</span>
-                                </p>
                             </div>
 
+                            {/* Tags */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">Tags</label>
                                 <div className="w-full px-2 py-2 bg-white border border-slate-200 rounded-lg focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent flex flex-wrap gap-2">
-                                    <span className="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs font-semibold flex items-center gap-1">
-                                        Design <button><X size={12} /></button>
-                                    </span>
-                                    <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs font-semibold flex items-center gap-1">
-                                        Frontend <button><X size={12} /></button>
-                                    </span>
+                                    {tags.map(tag => (
+                                        <span key={tag} className="bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs font-semibold flex items-center gap-1">
+                                            {tag}
+                                            <button type="button" onClick={() => removeTag(tag)}><X size={12} /></button>
+                                        </span>
+                                    ))}
                                     <input
                                         type="text"
-                                        placeholder="Add tags..."
-                                        className="flex-1 py-1 px-2 focus:outline-none text-sm min-w-[80px]"
+                                        value={tagInput}
+                                        onChange={(e) => setTagInput(e.target.value)}
+                                        onKeyDown={handleTagKeyDown}
+                                        placeholder="Add tag and press Enter..."
+                                        className="flex-1 py-1 px-2 focus:outline-none text-sm min-w-[120px]"
                                     />
                                 </div>
+                                <p className="text-xs text-slate-400 mt-1">Press Enter or comma to add a tag</p>
                             </div>
                         </div>
                     </div>
@@ -359,6 +485,9 @@ const CreateTask = () => {
                         </div>
 
                         <div className="space-y-3">
+                            {subtasks.length === 0 && (
+                                <p className="text-sm text-slate-400 text-center py-4">No subtasks yet. Click "Add Subtask" to begin.</p>
+                            )}
                             {subtasks.map((subtask) => (
                                 <div key={subtask.id} className="flex items-start gap-3 p-3 bg-slate-50 border border-slate-100 rounded-lg group hover:border-slate-200 transition-colors">
                                     <input
@@ -408,35 +537,60 @@ const CreateTask = () => {
                     <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
                         <div className="flex items-center gap-2 mb-6 text-orange-600">
                             <Paperclip size={20} />
-                            <h2 className="font-bold text-lg text-slate-900">Attachments & Resources</h2>
+                            <h2 className="font-bold text-lg text-slate-900">Attachments &amp; Resources</h2>
                         </div>
 
-                        <div className="border-2 border-dashed border-slate-200 rounded-lg p-8 text-center bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer mb-4">
+                        {/* Drop Zone */}
+                        <div
+                            className="border-2 border-dashed border-slate-200 rounded-lg p-8 text-center bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer mb-4"
+                            onClick={() => fileInputRef.current?.click()}
+                        >
                             <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center mx-auto mb-3 shadow-sm text-blue-600">
                                 <UploadCloud size={20} />
                             </div>
                             <p className="text-sm font-medium text-slate-900">Drag and drop files here</p>
                             <p className="text-xs text-slate-500 mt-1">or click to browse</p>
-                            <button className="mt-3 px-4 py-1.5 bg-white border border-slate-200 rounded-md text-sm font-medium text-blue-600 hover:text-blue-700 shadow-sm">
+                            <button
+                                type="button"
+                                className="mt-3 px-4 py-1.5 bg-white border border-slate-200 rounded-md text-sm font-medium text-blue-600 hover:text-blue-700 shadow-sm"
+                                onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                            >
                                 Browse Files
                             </button>
+                            <input
+                                ref={fileInputRef}
+                                type="file"
+                                multiple
+                                className="hidden"
+                                onChange={handleFileChange}
+                            />
                         </div>
 
-                        {/* File Item */}
-                        <div className="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-lg mb-4">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-blue-50 text-blue-600 rounded">
-                                    <FileText size={20} />
-                                </div>
-                                <div>
-                                    <p className="text-sm font-medium text-slate-900">project-brief.pdf</p>
-                                    <p className="text-xs text-slate-500">2.4 MB</p>
-                                </div>
+                        {/* Attached Files List */}
+                        {attachments.length > 0 && (
+                            <div className="space-y-2 mb-4">
+                                {attachments.map(file => (
+                                    <div key={file.id} className="flex items-center justify-between p-3 bg-white border border-slate-200 rounded-lg">
+                                        <div className="flex items-center gap-3">
+                                            <div className="p-2 bg-blue-50 text-blue-600 rounded">
+                                                <FileText size={18} />
+                                            </div>
+                                            <div>
+                                                <p className="text-sm font-medium text-slate-900">{file.name}</p>
+                                                <p className="text-xs text-slate-500">{file.size}</p>
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => removeAttachment(file.id)}
+                                            className="text-slate-400 hover:text-red-500"
+                                        >
+                                            <X size={16} />
+                                        </button>
+                                    </div>
+                                ))}
                             </div>
-                            <button className="text-slate-400 hover:text-slate-600">
-                                <X size={16} />
-                            </button>
-                        </div>
+                        )}
 
                         {/* Add Link */}
                         <div>
@@ -444,13 +598,28 @@ const CreateTask = () => {
                             <div className="flex">
                                 <input
                                     type="text"
+                                    value={linkInput}
+                                    onChange={(e) => setLinkInput(e.target.value)}
+                                    onKeyDown={(e) => e.key === 'Enter' && addLink()}
                                     placeholder="https://example.com/resource"
                                     className="flex-1 px-4 py-2 bg-white border border-slate-200 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                 />
-                                <button className="px-3 bg-blue-600 text-white rounded-r-lg hover:bg-blue-700">
+                                <button type="button" onClick={addLink} className="px-3 bg-blue-600 text-white rounded-r-lg hover:bg-blue-700">
                                     <Plus size={20} />
                                 </button>
                             </div>
+                            {links.length > 0 && (
+                                <ul className="mt-2 space-y-1">
+                                    {links.map((link, idx) => (
+                                        <li key={idx} className="flex items-center justify-between text-sm text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg">
+                                            <a href={link} target="_blank" rel="noreferrer" className="truncate hover:underline">{link}</a>
+                                            <button type="button" onClick={() => removeLink(idx)} className="ml-2 text-slate-400 hover:text-red-500 flex-shrink-0">
+                                                <X size={14} />
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                         </div>
                     </div>
 
@@ -462,11 +631,14 @@ const CreateTask = () => {
                         </div>
 
                         <div className="space-y-4">
+                            {/* Comments */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">Add Comment</label>
                                 <textarea
                                     rows={3}
-                                    placeholder="Type @ to mention team members..."
+                                    value={commentInput}
+                                    onChange={(e) => setCommentInput(e.target.value)}
+                                    placeholder="Type a comment..."
                                     className="w-full px-4 py-3 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
                                 ></textarea>
                             </div>
@@ -477,39 +649,66 @@ const CreateTask = () => {
                                     <LinkIcon size={16} className="cursor-pointer hover:text-slate-600" />
                                     <User size={16} className="cursor-pointer hover:text-slate-600" />
                                 </div>
-                                <button className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">
+                                <button
+                                    type="button"
+                                    onClick={addComment}
+                                    className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700"
+                                >
                                     Add Comment
                                 </button>
                             </div>
 
+                            {/* Comment List */}
+                            {comments.length > 0 && (
+                                <div className="space-y-2 border-t border-slate-100 pt-4">
+                                    {comments.map(c => (
+                                        <div key={c.id} className="bg-slate-50 border border-slate-100 rounded-lg p-3">
+                                            <div className="flex justify-between items-center mb-1">
+                                                <span className="text-xs font-semibold text-blue-600">{c.author}</span>
+                                                <span className="text-xs text-slate-400">{c.timestamp}</span>
+                                            </div>
+                                            <p className="text-sm text-slate-700">{c.text}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
                             <hr className="border-slate-100 my-4" />
 
+                            {/* Tag Team Members */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-2">Tag Team Members</label>
-                                <div className="flex items-start gap-2">
-                                    <div className="flex items-center gap-1 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
-                                        <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80" className="w-5 h-5 rounded-full" alt="Sarah" />
-                                        <span className="text-sm font-medium text-slate-700">Sarah Williams</span>
-                                        <button className="ml-1 text-slate-400 hover:text-slate-600"><X size={14} /></button>
-                                    </div>
-                                    <button className="px-3 py-1.5 border border-dashed border-slate-300 rounded-full text-slate-500 hover:bg-slate-50 text-sm flex items-center gap-1">
-                                        <Plus size={14} /> Add Member
-                                    </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {teamMembers.map(member => (
+                                        <button
+                                            key={member.id}
+                                            type="button"
+                                            onClick={() => toggleTaggedMember(member.name)}
+                                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-sm transition-all ${taggedMembers.includes(member.name)
+                                                    ? 'bg-blue-100 border-blue-400 text-blue-700 font-medium'
+                                                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                }`}
+                                        >
+                                            <User size={14} />
+                                            {member.name}
+                                            {taggedMembers.includes(member.name) && <X size={12} />}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
 
+                            {/* Send Notifications Toggle */}
                             <div className="flex items-center justify-between pt-2">
                                 <div className="space-y-0.5">
                                     <p className="text-sm font-semibold text-slate-700">Send Notifications</p>
                                     <p className="text-xs text-slate-500">Alert assigned users when task is created</p>
                                 </div>
                                 <button
+                                    type="button"
                                     onClick={() => setNotifications(!notifications)}
                                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${notifications ? 'bg-blue-600' : 'bg-slate-200'}`}
                                 >
-                                    <span
-                                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${notifications ? 'translate-x-6' : 'translate-x-1'}`}
-                                    />
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${notifications ? 'translate-x-6' : 'translate-x-1'}`} />
                                 </button>
                             </div>
                         </div>
@@ -554,88 +753,64 @@ const CreateTask = () => {
                                         <option value="">No reminder</option>
                                         <option value="1 hour before">1 hour before</option>
                                         <option value="1 day before">1 day before</option>
+                                        <option value="3 days before">3 days before</option>
+                                        <option value="1 week before">1 week before</option>
                                     </select>
                                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={18} />
                                 </div>
                             </div>
 
+                            {/* Visibility */}
                             <div>
                                 <label className="block text-sm font-semibold text-slate-700 mb-3">Visibility</label>
                                 <div className="space-y-3">
-                                    <label className={`flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all ${visibility === 'public' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                        <div className="mt-0.5">
-                                            <input
-                                                type="radio"
-                                                name="visibility"
-                                                checked={visibility === 'public'}
-                                                onChange={() => setVisibility('public')}
-                                                className="text-blue-600 focus:ring-blue-500"
-                                            />
-                                        </div>
-                                        <div className="flex-1">
-                                            <div className="flex items-center gap-2 font-medium text-slate-900">
-                                                <Globe size={16} className="text-slate-500" /> Public
+                                    {[
+                                        { value: 'public', icon: Globe, label: 'Public', desc: 'Everyone can view' },
+                                        { value: 'team', icon: Users, label: 'Team Only', desc: 'Team members only' },
+                                        { value: 'private', icon: Lock, label: 'Private', desc: 'Only you and assignee' }
+                                    ].map(({ value, icon: Icon, label, desc }) => (
+                                        <label
+                                            key={value}
+                                            className={`flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all ${visibility === value ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50'}`}
+                                        >
+                                            <div className="mt-0.5">
+                                                <input
+                                                    type="radio"
+                                                    name="visibility"
+                                                    checked={visibility === value}
+                                                    onChange={() => setVisibility(value)}
+                                                    className="text-blue-600 focus:ring-blue-500"
+                                                />
                                             </div>
-                                            <p className="text-xs text-slate-500 mt-0.5">Everyone can view</p>
-                                        </div>
-                                    </label>
-
-                                    <label className={`flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all ${visibility === 'team' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                        <div className="mt-0.5">
-                                            <input
-                                                type="radio"
-                                                name="visibility"
-                                                checked={visibility === 'team'}
-                                                onChange={() => setVisibility('team')}
-                                                className="text-blue-600 focus:ring-blue-500"
-                                            />
-                                        </div>
-                                        <div className="flex-1">
-                                            <div className="flex items-center gap-2 font-medium text-slate-900">
-                                                <Users size={16} className="text-slate-500" /> Team Only
+                                            <div className="flex-1">
+                                                <div className="flex items-center gap-2 font-medium text-slate-900">
+                                                    <Icon size={16} className="text-slate-500" /> {label}
+                                                </div>
+                                                <p className="text-xs text-slate-500 mt-0.5">{desc}</p>
                                             </div>
-                                            <p className="text-xs text-slate-500 mt-0.5">Team members only</p>
-                                        </div>
-                                    </label>
-
-                                    <label className={`flex items-start gap-3 p-3 border rounded-lg cursor-pointer transition-all ${visibility === 'private' ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                        <div className="mt-0.5">
-                                            <input
-                                                type="radio"
-                                                name="visibility"
-                                                checked={visibility === 'private'}
-                                                onChange={() => setVisibility('private')}
-                                                className="text-blue-600 focus:ring-blue-500"
-                                            />
-                                        </div>
-                                        <div className="flex-1">
-                                            <div className="flex items-center gap-2 font-medium text-slate-900">
-                                                <Lock size={16} className="text-slate-500" /> Private
-                                            </div>
-                                            <p className="text-xs text-slate-500 mt-0.5">Only you and assignee</p>
-                                        </div>
-                                    </label>
+                                        </label>
+                                    ))}
                                 </div>
                             </div>
 
+                            {/* Auto-assign */}
                             <div className="flex items-center justify-between pt-2">
                                 <div className="space-y-0.5">
                                     <p className="text-sm font-semibold text-slate-700">Auto-assign</p>
-                                    <p className="text-xs text-slate-500">Automatically assign based on workload</p>
+                                    <p className="text-xs text-slate-500">Assign based on workload</p>
                                 </div>
                                 <button
+                                    type="button"
                                     onClick={() => setAutoAssign(!autoAssign)}
                                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${autoAssign ? 'bg-blue-600' : 'bg-slate-200'}`}
                                 >
-                                    <span
-                                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoAssign ? 'translate-x-6' : 'translate-x-1'}`}
-                                    />
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoAssign ? 'translate-x-6' : 'translate-x-1'}`} />
                                 </button>
                             </div>
                         </div>
                     </div>
 
-                    {/* Quick Preview */}
+                    {/* Live Quick Preview */}
                     <div className="bg-blue-50 rounded-xl border border-blue-100 p-6">
                         <div className="flex items-center gap-2 mb-4 text-blue-700">
                             <Eye size={18} />
@@ -643,32 +818,69 @@ const CreateTask = () => {
                         </div>
 
                         <div className="space-y-3 text-sm">
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Status:</span>
-                                <span className="font-medium bg-amber-100 text-amber-700 px-2 py-0.5 rounded text-xs ml-auto">To Do</span>
+                            <div>
+                                <p className="text-xs text-slate-500 mb-1">Title</p>
+                                <p className="font-semibold text-slate-800 truncate">{title || <span className="text-slate-400 font-normal italic">Not set</span>}</p>
                             </div>
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Priority:</span>
-                                <span className="font-medium text-slate-400 ml-auto">Not set</span>
+
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Status:</span>
+                                <span className={`font-medium px-2 py-0.5 rounded text-xs ml-auto ${statusColor}`}>{status}</span>
                             </div>
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Assignee:</span>
-                                <span className="font-medium text-slate-400 ml-auto">Not assigned</span>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Priority:</span>
+                                <span className={`font-medium px-2 py-0.5 rounded text-xs ml-auto ${priorityColor}`}>
+                                    {priority || 'Not set'}
+                                </span>
                             </div>
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Due Date:</span>
-                                <span className="font-medium text-slate-400 ml-auto">Not set</span>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Assignee:</span>
+                                <span className="font-medium text-slate-700 ml-auto truncate max-w-[120px]">{assignee || <span className="text-slate-400">Not assigned</span>}</span>
                             </div>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Due Date:</span>
+                                <span className="font-medium text-slate-700 ml-auto">{dueDate || <span className="text-slate-400">Not set</span>}</span>
+                            </div>
+
+                            {tags.length > 0 && (
+                                <div>
+                                    <span className="text-slate-600">Tags:</span>
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                        {tags.map(t => (
+                                            <span key={t} className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs">{t}</span>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="border-t border-blue-200 my-2 pt-2"></div>
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Subtasks:</span>
-                                <span className="font-medium text-slate-900 ml-auto">2</span>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Subtasks:</span>
+                                <span className="font-medium text-slate-900 ml-auto">{subtasks.length}</span>
                             </div>
-                            <div className="flex justifying-between items-center">
-                                <span className="text-slate-600 w-24">Attachments:</span>
-                                <span className="font-medium text-slate-900 ml-auto">1</span>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Attachments:</span>
+                                <span className="font-medium text-slate-900 ml-auto">{attachments.length}</span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Links:</span>
+                                <span className="font-medium text-slate-900 ml-auto">{links.length}</span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                                <span className="text-slate-600">Comments:</span>
+                                <span className="font-medium text-slate-900 ml-auto">{comments.length}</span>
                             </div>
                         </div>
+
+                        <button
+                            onClick={handleCreateTask}
+                            disabled={isLoading || !title.trim()}
+                            type="button"
+                            className="w-full mt-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                        >
+                            <Check size={16} />
+                            {isLoading ? 'Creating...' : 'Create Task'}
+                        </button>
                     </div>
                 </div>
             </div>
@@ -676,7 +888,7 @@ const CreateTask = () => {
     );
 };
 
-// Simple generic settings icon since Lucas 'Settings' is sometimes reserved
+// Settings Icon component
 const SettingsIcon = ({ size, className }: { size: number, className?: string }) => (
     <svg
         xmlns="http://www.w3.org/2000/svg"

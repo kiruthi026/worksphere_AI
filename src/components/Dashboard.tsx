@@ -1,35 +1,99 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { MoreHorizontal, Calendar as CalendarIcon, Clock, AlertCircle, CheckCircle2 } from 'lucide-react';
 
-const Dashboard: React.FC = () => {
+interface Task {
+    id: number;
+    title: string;
+    description: string;
+    priority: string;
+    status: string;
+    dueDate: string | null;
+    tags: string[];
+    assignee?: string;
+    createdAt: string;
+}
+
+interface DashboardProps {
+    onNavigate: (view: string) => void;
+}
+
+const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
+    const [tasks, setTasks] = useState<Task[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+
+    useEffect(() => {
+        const fetchTasks = async () => {
+            try {
+                const res = await fetch('http://localhost:5000/api/tasks');
+                if (res.ok) {
+                    const data = await res.json();
+                    setTasks(data);
+                }
+            } catch (err) {
+                console.error('Error fetching tasks:', err);
+            } finally {
+                setIsLoading(false);
+            }
+        };
+        fetchTasks();
+    }, []);
+
+    // 1. Calculate Stats
+    const todoCount = tasks.filter(t => t.status === 'To Do').length;
+    const inProgressCount = tasks.filter(t => t.status === 'In Progress').length;
+    const doneCount = tasks.filter(t => t.status === 'Completed' || t.status === 'Review').length;
+
+    const now = new Date();
+    const fortyEightHoursFromNow = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+    const dueSoonCount = tasks.filter(t => {
+        if (!t.dueDate || t.status === 'Completed') return false;
+        const dueDate = new Date(t.dueDate);
+        return dueDate > now && dueDate <= fortyEightHoursFromNow;
+    }).length;
+
+    // 2. Upcoming Deadlines (sorted by due date, incomplete only)
+    const upcomingDeadlines = tasks
+        .filter(t => t.dueDate && t.status !== 'Completed')
+        .sort((a, b) => new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime())
+        .slice(0, 3);
+
+    // 3. Recent Tasks (sorted by creation date)
+    const recentTasks = [...tasks]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 4);
+
+    if (isLoading) {
+        return <div className="flex items-center justify-center h-full"><p className="text-slate-500 font-medium">Loading dashboard data...</p></div>;
+    }
+
     return (
         <div className="space-y-8 max-w-7xl mx-auto">
             {/* 1. Overview Widgets */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatsCard
                     label="To Do"
-                    value="24"
+                    value={todoCount.toString()}
                     icon={<div className="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><MoreHorizontal /></div>}
-                    trend="+12% from last week"
-                    trendColor="text-green-500"
+                    trend="Updated live"
+                    trendColor="text-blue-500"
                 />
                 <StatsCard
                     label="In Progress"
-                    value="8"
+                    value={inProgressCount.toString()}
                     icon={<div className="w-10 h-10 rounded-lg bg-yellow-100 text-yellow-600 flex items-center justify-center"><Clock /></div>}
-                    trend="-3% from last week"
-                    trendColor="text-red-500"
+                    trend="Current focus"
+                    trendColor="text-yellow-500"
                 />
                 <StatsCard
                     label="Done"
-                    value="156"
+                    value={doneCount.toString()}
                     icon={<div className="w-10 h-10 rounded-lg bg-green-100 text-green-600 flex items-center justify-center"><CheckCircle2 /></div>}
-                    trend="+28% from last week"
+                    trend="Total progress"
                     trendColor="text-green-500"
                 />
                 <StatsCard
                     label="Due Soon"
-                    value="5"
+                    value={dueSoonCount.toString()}
                     icon={<div className="w-10 h-10 rounded-lg bg-red-100 text-red-600 flex items-center justify-center"><AlertCircle /></div>}
                     subtext="Next 48 hours"
                 />
@@ -40,62 +104,63 @@ const Dashboard: React.FC = () => {
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between mb-6">
                         <h3 className="font-bold text-gray-800 text-lg">Upcoming Deadlines</h3>
-                        <button className="text-sm text-blue-600 font-medium hover:text-blue-700">View All</button>
+                        <button
+                            onClick={() => onNavigate('tasks')}
+                            className="text-sm text-blue-600 font-medium hover:text-blue-700"
+                        >
+                            View All
+                        </button>
                     </div>
                     <div className="space-y-6">
-                        <DeadlineItem
-                            date="15"
-                            month="Jan"
-                            title="Website Redesign Phase 1"
-                            dueText="Due in 2 days"
-                            tag="Design"
-                            tagColor="text-purple-600 bg-purple-50"
-                        />
-                        <DeadlineItem
-                            date="18"
-                            month="Jan"
-                            title="Q4 Report Submission"
-                            dueText="Due in 5 days"
-                            tag="Marketing"
-                            tagColor="text-orange-600 bg-orange-50"
-                        />
-                        <DeadlineItem
-                            date="20"
-                            month="Jan"
-                            title="Mobile App Beta Release"
-                            dueText="Due in 7 days"
-                            tag="Development"
-                            tagColor="text-green-600 bg-green-50"
-                        />
+                        {upcomingDeadlines.length > 0 ? (
+                            upcomingDeadlines.map(task => {
+                                const dueDate = new Date(task.dueDate!);
+                                const diffTime = Math.abs(dueDate.getTime() - now.getTime());
+                                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+                                return (
+                                    <DeadlineItem
+                                        key={task.id}
+                                        date={dueDate.getDate().toString()}
+                                        month={dueDate.toLocaleString('default', { month: 'short' })}
+                                        title={task.title}
+                                        dueText={`Due in ${diffDays} day${diffDays !== 1 ? 's' : ''}`}
+                                        tag={task.tags[0] || 'Task'}
+                                        tagColor="text-purple-600 bg-purple-50"
+                                        onClick={() => onNavigate('tasks')}
+                                    />
+                                );
+                            })
+                        ) : (
+                            <p className="text-sm text-slate-400 italic">No upcoming deadlines</p>
+                        )}
                     </div>
                 </div>
 
-                {/* 3. Calendar (Mockup) */}
+                {/* 3. Calendar (Mockup remains) */}
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between mb-4">
                         <h3 className="font-bold text-gray-800 text-lg">Calendar</h3>
                         <div className="flex items-center gap-2 text-sm text-gray-500">
                             <span className="cursor-pointer hover:text-gray-900">&lt;</span>
-                            <span className="font-medium text-gray-900">January 2026</span>
+                            <span className="font-medium text-gray-900">{now.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
                             <span className="cursor-pointer hover:text-gray-900">&gt;</span>
                         </div>
                     </div>
-                    {/* Simple Grid Calendar */}
+                    {/* Simple Grid Calendar - Still a visual mockup for now */}
                     <div className="grid grid-cols-7 text-center text-sm mb-2 text-gray-400 font-medium">
                         <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
                     </div>
                     <div className="grid grid-cols-7 text-center text-sm gap-y-3 font-medium text-gray-600">
-                        {/* Previous month filler */}
-                        <span className="text-gray-300">31</span>
-                        <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span>
-                        <span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
-                        <span className="bg-blue-600 text-white rounded-lg shadow-md shadow-blue-200">13</span>
-                        <span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span>
-                        <span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span>
-                        <span>28</span><span>29</span><span>30</span><span>31</span>
+                        {/* Placeholder days representing current month */}
+                        {Array.from({ length: 31 }, (_, i) => i + 1).slice(0, 28).map(day => (
+                            <span key={day} className={day === now.getDate() ? "bg-blue-600 text-white rounded-lg shadow-md shadow-blue-200" : ""}>
+                                {day}
+                            </span>
+                        ))}
                     </div>
                     <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-between text-sm">
-                        <span className="text-gray-500">Synced with:</span>
+                        <span className="text-gray-500">Synced with cloud</span>
                         <div className="flex gap-2">
                             <div className="w-5 h-5 rounded bg-blue-100 flex items-center justify-center text-blue-600 text-[10px] font-bold">G</div>
                             <div className="w-5 h-5 rounded bg-blue-600 flex items-center justify-center text-white text-[10px] font-bold">O</div>
@@ -109,60 +174,60 @@ const Dashboard: React.FC = () => {
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between mb-6">
                         <h3 className="font-bold text-gray-800 text-lg">Recent Tasks</h3>
-                        <button className="text-sm text-blue-600 font-medium hover:text-blue-700">View All Tasks</button>
+                        <button
+                            onClick={() => onNavigate('tasks')}
+                            className="text-sm text-blue-600 font-medium hover:text-blue-700"
+                        >
+                            View All Tasks
+                        </button>
                     </div>
                     <div className="space-y-2">
-                        <TaskEntry
-                            title="Update landing page copy"
-                            tag="Design" tagColor="text-purple-600 bg-purple-50"
-                            date="Jan 15"
-                            avatar="https://images.unsplash.com/photo-1494790108377-be9c29b29330?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                        />
-                        <TaskEntry
-                            title="Review pull request #234"
-                            tag="Development" tagColor="text-blue-600 bg-blue-50"
-                            date="Jan 14"
-                            avatar="https://images.unsplash.com/photo-1599566150163-29194dcaad36?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                        />
-                        <TaskEntry
-                            title="Prepare client presentation"
-                            tag="Sales" tagColor="text-orange-600 bg-orange-50"
-                            date="Jan 13"
-                            avatar="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                            checked
-                        />
-                        <TaskEntry
-                            title="Update documentation"
-                            tag="Marketing" tagColor="text-pink-600 bg-pink-50"
-                            date="Jan 16"
-                            avatar="https://images.unsplash.com/photo-1531427186611-ecfd6d936c79?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                        />
+                        {recentTasks.map(task => {
+                            const date = new Date(task.createdAt);
+                            return (
+                                <TaskEntry
+                                    key={task.id}
+                                    title={task.title}
+                                    tag={task.tags[0] || 'General'}
+                                    tagColor="text-blue-600 bg-blue-50"
+                                    date={`${date.toLocaleString('default', { month: 'short' })} ${date.getDate()}`}
+                                    avatar={`https://ui-avatars.com/api/?name=${task.assignee || 'U'}&background=random`}
+                                    checked={task.status === 'Completed'}
+                                    onClick={() => onNavigate('tasks')}
+                                />
+                            );
+                        })}
                     </div>
                 </div>
 
-                {/* 6. Team Activity */}
+                {/* 6. Team Activity (Manual Mockup as no Backend API exists yet) */}
                 <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex items-center justify-between mb-6">
                         <h3 className="font-bold text-gray-800 text-lg">Team Activity</h3>
-                        <button className="text-sm text-blue-600 font-medium hover:text-blue-700">View All</button>
+                        <button
+                            onClick={() => onNavigate('team')}
+                            className="text-sm text-blue-600 font-medium hover:text-blue-700"
+                        >
+                            View All
+                        </button>
                     </div>
                     <div className="space-y-6">
                         <ActivityItem
                             avatar="https://images.unsplash.com/photo-1494790108377-be9c29b29330?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                            name="Sarah Johnson"
-                            action="completed UI Design Review"
-                            time="2 hours ago"
+                            name="kiruthika"
+                            action="updated the project dashboard"
+                            time="Just now"
                         />
                         <ActivityItem
                             avatar="https://images.unsplash.com/photo-1599566150163-29194dcaad36?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                            name="Mike Chen"
-                            action="commented on API Integration"
-                            time="4 hours ago"
+                            name="Sarah Johnson"
+                            action="started working on 'Mobile App'"
+                            time="2 hours ago"
                         />
                         <ActivityItem
                             avatar="https://images.unsplash.com/photo-1531427186611-ecfd6d936c79?ixlib=rb-1.2.1&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-                            name="Emma Wilson"
-                            action="uploaded design-mockup-v2.fig"
+                            name="Michael Chen"
+                            action="added a new task to the roadmap"
                             time="Yesterday"
                         />
                     </div>
@@ -188,8 +253,8 @@ const StatsCard = ({ label, value, icon, trend, trendColor, subtext }: any) => (
     </div>
 );
 
-const DeadlineItem = ({ date, month, title, dueText, tag, tagColor }: any) => (
-    <div className="flex items-start gap-4">
+const DeadlineItem = ({ date, month, title, dueText, tag, tagColor, onClick }: any) => (
+    <div className="flex items-start gap-4 cursor-pointer hover:bg-gray-50 p-2 rounded-xl transition-colors" onClick={onClick}>
         <div className="flex flex-col items-center justify-center min-w-[3.5rem] h-[3.5rem] bg-gray-50 rounded-xl border border-gray-100">
             <span className="text-lg font-bold text-gray-800 leading-none">{date}</span>
             <span className="text-xs text-gray-500 font-medium">{month}</span>
@@ -206,8 +271,11 @@ const DeadlineItem = ({ date, month, title, dueText, tag, tagColor }: any) => (
 
 
 
-const TaskEntry = ({ title, tag, tagColor, date, avatar, checked }: any) => (
-    <div className="group flex items-center p-3 hover:bg-gray-50 rounded-xl transition-colors border border-transparent hover:border-gray-100">
+const TaskEntry = ({ title, tag, tagColor, date, avatar, checked, onClick }: any) => (
+    <div
+        onClick={onClick}
+        className="group flex items-center p-3 hover:bg-gray-50 rounded-xl transition-colors border border-transparent hover:border-gray-100 cursor-pointer"
+    >
         <div className={`w-5 h-5 rounded border-2 mr-4 flex items-center justify-center cursor-pointer transition-colors ${checked ? 'bg-blue-500 border-blue-500' : 'border-gray-300'}`}>
             {checked && <div className="w-2.5 h-1.5 border-l-2 border-b-2 border-white rotate-[-45deg] mb-0.5"></div>}
         </div>

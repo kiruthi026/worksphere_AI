@@ -4,6 +4,11 @@ require('dotenv').config();
 const sequelize = require('./config/db');
 const User = require('./models/User');
 const Task = require('./models/Task');
+const Project = require('./models/Project');
+
+// Associations
+Project.hasMany(Task, { foreignKey: 'projectId', as: 'tasks' });
+Task.belongsTo(Project, { foreignKey: 'projectId', as: 'project' });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -21,17 +26,18 @@ sequelize.authenticate()
     .then(() => {
         console.log('Database synced');
         seedUser();
+        seedProjects();
     })
     .catch(err => {
         console.error('Unable to connect to the SQL database:', err);
     });
 
-// Seed default user if not exists
+// Seed default users if not exists
 async function seedUser() {
     try {
-        const [user, created] = await User.findOrCreate({
-            where: { email: 'kiruthi@taskflow.com' },
-            defaults: {
+        const usersToSeed = [
+            {
+                email: 'kiruthi@taskflow.com',
                 name: 'kiruthika',
                 title: 'Product Manager',
                 location: 'San Francisco, CA',
@@ -44,31 +50,97 @@ async function seedUser() {
                 workHours: '9:00 AM - 6:00 PM',
                 timeZone: 'PST (UTC-8)',
                 language: 'English (US)'
+            },
+            {
+                email: 'sarah.johnson@company.com',
+                name: 'Sarah Johnson',
+                title: 'Senior Designer',
+                location: 'New York, NY',
+                password: 'password123',
+                department: 'Design',
+                employeeId: 'TF-1001'
+            },
+            {
+                email: 'michael.chen@company.com',
+                name: 'Michael Chen',
+                title: 'Full Stack Developer',
+                location: 'San Francisco, CA',
+                password: 'password123',
+                department: 'Engineering',
+                employeeId: 'TF-1002'
+            },
+            {
+                email: 'emma.davis@company.com',
+                name: 'Emma Davis',
+                title: 'QA Engineer',
+                location: 'Austin, TX',
+                password: 'password123',
+                department: 'Quality Assurance',
+                employeeId: 'TF-1003'
             }
-        });
+        ];
 
-        if (!created) {
-            // Update existing user with default values if they are missing
-            await user.update({
-                phoneNumber: user.phoneNumber || '+1 (555) 123-4567',
-                department: user.department || 'Product Development',
-                employeeId: user.employeeId || 'TF-2847',
-                joinDate: user.joinDate || 'January 15, 2022',
-                manager: user.manager || 'Sarah Johnson',
-                workHours: user.workHours || '9:00 AM - 6:00 PM',
-                timeZone: user.timeZone || 'PST (UTC-8)',
-                language: user.language || 'English (US)'
+        for (const userData of usersToSeed) {
+            const [user, created] = await User.findOrCreate({
+                where: { email: userData.email },
+                defaults: userData
             });
-            console.log('Existing user updated with missing details');
-        } else {
-            console.log('Default user seeded successfully');
+
+            if (!created) {
+                // Update existing user with default values if they are missing
+                await user.update({
+                    phoneNumber: user.phoneNumber || userData.phoneNumber,
+                    department: user.department || userData.department,
+                    employeeId: user.employeeId || userData.employeeId,
+                    joinDate: user.joinDate || userData.joinDate,
+                    manager: user.manager || userData.manager,
+                    workHours: user.workHours || userData.workHours,
+                    timeZone: user.timeZone || userData.timeZone,
+                    language: user.language || userData.language
+                });
+            }
         }
+        console.log('Database seeded with team members');
     } catch (err) {
-        console.error('Error seeding/updating user:', err);
+        console.error('Error seeding/updating users:', err);
+    }
+}
+
+// Seed default projects if not exists
+async function seedProjects() {
+    try {
+        const projectsToSeed = [
+            { name: 'Mobile App', color: 'bg-green-500' },
+            { name: 'Marketing Campaign', color: 'bg-orange-500' },
+            { name: 'Website Redesign', color: 'bg-blue-500' },
+            { name: 'Q1 Roadmap', color: 'bg-purple-500' }
+        ];
+
+        for (const projectData of projectsToSeed) {
+            await Project.findOrCreate({
+                where: { name: projectData.name },
+                defaults: projectData
+            });
+        }
+        console.log('Database seeded with projects');
+    } catch (err) {
+        console.error('Error seeding projects:', err);
     }
 }
 
 // Routes
+// GET /api/users - Get all team members
+app.get('/api/users', async (req, res) => {
+    try {
+        const users = await User.findAll({
+            attributes: ['id', 'name', 'email', 'title', 'department']
+        });
+        res.json(users);
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
 // GET /api/user/profile
 app.get('/api/user/profile', async (req, res) => {
     try {
@@ -124,7 +196,6 @@ app.put('/api/user/profile', async (req, res) => {
         const user = await User.findOne();
         if (!user) return res.status(404).json({ message: 'User not found' });
 
-        // Update fields if provided
         if (name) user.name = name;
         if (title) user.title = title;
         if (email) user.email = email;
@@ -142,6 +213,63 @@ app.put('/api/user/profile', async (req, res) => {
         res.json(user);
     } catch (err) {
         res.status(400).json({ message: err.message });
+    }
+});
+
+// POST /api/users - Add a new team member
+app.post('/api/users', async (req, res) => {
+    try {
+        const { name, email, password, title, department, location, phoneNumber, role } = req.body;
+
+        if (!name || !email || !password) {
+            return res.status(400).json({ message: 'Name, email, and password are required.' });
+        }
+
+        const existing = await User.findOne({ where: { email } });
+        if (existing) {
+            return res.status(409).json({ message: 'A user with this email already exists.' });
+        }
+
+        const count = await User.count();
+        const employeeId = `TF-${1000 + count + 1}`;
+
+        const newUser = await User.create({
+            name,
+            email,
+            password,
+            title: title || role || 'Team Member',
+            department: department || 'General',
+            location: location || 'Not specified',
+            phoneNumber: phoneNumber || '',
+            employeeId,
+            joinDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+        });
+
+        res.status(201).json({
+            message: 'Team member added successfully',
+            user: {
+                id: newUser.id,
+                name: newUser.name,
+                email: newUser.email,
+                title: newUser.title,
+                department: newUser.department,
+                employeeId: newUser.employeeId,
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// DELETE /api/users/:id - Remove a team member
+app.delete('/api/users/:id', async (req, res) => {
+    try {
+        const user = await User.findByPk(req.params.id);
+        if (!user) return res.status(404).json({ message: 'User not found' });
+        await user.destroy();
+        res.json({ message: 'Team member removed successfully' });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
     }
 });
 
@@ -379,6 +507,34 @@ app.put('/api/tasks/:taskId/subtasks/:subtaskId', async (req, res) => {
             subtask: subtasks[subtaskIndex],
             task
         });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// ============ PROJECT ROUTES ============
+
+// GET /api/projects - Get all projects
+app.get('/api/projects', async (req, res) => {
+    try {
+        const projects = await Project.findAll({
+            order: [['createdAt', 'ASC']]
+        });
+        res.json(projects);
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// POST /api/projects - Create a new project
+app.post('/api/projects', async (req, res) => {
+    try {
+        const { name, color } = req.body;
+        if (!name) {
+            return res.status(400).json({ message: 'Project name is required' });
+        }
+        const project = await Project.create({ name, color: color || 'bg-blue-500' });
+        res.status(201).json(project);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
